@@ -68,6 +68,23 @@ test('a disconnected terminal never sends frozen equity: Send() returns before b
   assert.ok(!/DropFirst|ArrayResize|SaveQueue/.test(block), 'queued closed trades are kept while disconnected');
 });
 
+test('balance and equity both 0: the EA leaves the equity report out (said once) but still sends closed trades', () => {
+  const send = EA.slice(EA.indexOf('void Send()'), EA.indexOf('int OnInit()'));
+  const check = send.indexOf('if(equity == 0.0 && balance == 0.0)');
+  assert.ok(check > 0, 'Send() checks for 0 balance and 0 equity');
+  const zeroBranch = send.slice(check, send.indexOf('else', check));
+  const okBranch = send.slice(send.indexOf('else', check), send.indexOf('"positions', check));
+  assert.ok(!/\\"equity\\"|\\"balance\\"/.test(zeroBranch), 'no equity or balance in the body when both are 0');
+  assert.ok(!/return;/.test(zeroBranch), 'the request still goes (closed trades, open positions)');
+  assert.match(zeroBranch, /if\(!g_zeroAccount\)\s*Print\("MYJournalLogger: the account reports 0 balance and 0 equity/, 'said once in the Experts tab');
+  assert.match(zeroBranch, /g_zeroAccount = true;/);
+  assert.match(okBranch, /body \+= ",\\"equity\\":" \+ Num\(equity, 2\);/, 'otherwise equity is sent');
+  assert.match(okBranch, /body \+= ",\\"balance\\":" \+ Num\(balance, 2\);/);
+  assert.match(okBranch, /g_zeroAccount = false;/, 'and the message can show again next time');
+  assert.equal((send.match(/\\"equity\\":/g) || []).length, 1, 'equity is written in one place only');
+  assert.ok(send.indexOf('\\"deals\\":[') > check, 'deals are still added after the check');
+});
+
 // The body the EA builds in Send(), with the deal JSON of ClosedPositionJson().
 function eaBody({ deals, equity = '10050.00', balance = '10020.00' }) {
   const deal = d => `{"ticket":"${d.ticket}","symbol":"XAUUSD","direction":"${d.dir}","volume":0.10,"openTime":${d.open},"closeTime":${d.close},"openPrice":2000.00,"closePrice":${d.exit},"sl":1990.00,"tp":2030.00,"profit":${d.profit},"commission":-0.70,"swap":0.00,"magic":"0","comment":"tp \\"hit\\""}`;

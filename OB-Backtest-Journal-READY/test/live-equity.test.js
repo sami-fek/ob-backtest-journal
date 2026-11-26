@@ -132,6 +132,33 @@ test('mt5-ingest: an equity report with a floating loss under the floor records 
   assert.equal((await loadJournal(db, 'u1')).accountsDoc.Funded[0].blown.basis, 'equity', 'the app sees the same record');
 });
 
+test('mt5-ingest: balance and equity both 0 (expired/invalid account) is refused, not a false BLOWN; closed trades still go through', { skip: PGlite ? false : 'pglite missing' }, async () => {
+  const { pg, db } = await edgeDb();
+  assert.equal((await (await report(db, PRAGUE_MIDNIGHT + 20_000, 10000)).json()).equitySaved, true, 'day-start snapshot');
+  const T = Math.floor(NOW / 1000);
+  const deal = { ticket: '555000111', symbol: 'EURUSD', direction: 'buy', volume: 0.1, openTime: T - 600, closeTime: T - 60, openPrice: 1.1, closePrice: 1.101, sl: 1.09, tp: 1.12, profit: 10, commission: 0, swap: 0, magic: '0', comment: '' };
+  const r = await handleIngest(new Request('http://x', { method: 'POST', headers: { 'x-ea-key': 'myj_key' },
+    body: JSON.stringify({ equity: 0, balance: 0, serverOffsetMinutes: 60, positions: [], deals: [deal] }) }), { db, env: () => undefined, now: () => new Date(NOW) });
+  const out = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(out));
+  assert.equal(out.ok, true);
+  assert.equal(out.accepted, 1, 'the closed trade is stored');
+  assert.equal(out.equitySaved, false);
+  assert.equal(out.equityRefused.code, 'EQUITY_ZERO');
+  assert.match(out.equityRefused.message, /both 0/, 'the answer says why');
+  assert.equal(out.blown, false, 'no false BLOWN');
+  const snaps = (await pg.query(`select equity::float8 as e from equity_snapshots order by taken_at`)).rows.map(x => x.e);
+  assert.deepEqual(snaps, [10000], 'the 0/0 snapshot is not stored');
+  assert.equal((await pg.query(`select status from accounts where id = 'funded-1'`)).rows[0].status === 'blown', false);
+  // a real 0 equity with a real balance is still a reading (and here a breach)
+  const real = await handleIngest(new Request('http://x', { method: 'POST', headers: { 'x-ea-key': 'myj_key' },
+    body: JSON.stringify({ equity: 0, balance: 10000, serverOffsetMinutes: 60, positions: [] }) }), { db, env: () => undefined, now: () => new Date(NOW + 30_000) });
+  const realOut = await real.json();
+  assert.equal(realOut.equitySaved, true);
+  assert.equal(realOut.equityRefused, undefined);
+  assert.equal(realOut.blown, true);
+});
+
 test('risk-check: a stale snapshot (older than 5 minutes) is not used to blow an account', { skip: PGlite ? false : 'pglite missing' }, async () => {
   const { pg, db } = await edgeDb();
   await pg.query(`insert into equity_snapshots (user_id, account_id, equity, balance, taken_at) values ('u1', 'funded-1', 9000, 10000, $1::timestamptz)`, [iso(NOW - 6 * MIN)]);

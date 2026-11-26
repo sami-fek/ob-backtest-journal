@@ -79,6 +79,7 @@ The heartbeat line appears at most once every 10 minutes.
 | `WebRequest is not allowed for this address` (error 4014) | Step 1: the address is missing or mistyped. |
 | `the EA key was refused (HTTP 401)` | Wrong or old key. Link MT5 again and paste the new key. |
 | `the terminal is not connected to the broker; equity report skipped` | MT5 lost its broker connection, so equity would be frozen: nothing is sent until it reconnects (closed trades wait in the queue). `broker connection is back` follows when it does. |
+| `the account reports 0 balance and 0 equity` | The MT5 account is expired or invalid (often an old MetaQuotes demo), even if MT5 says it is connected. Equity is not sent, so no false BLOWN; closed trades still are. The journal also refuses a 0/0 snapshot (`equityRefused` in its answer). Log in to a live account in MT5. |
 | `refused (HTTP 403): ... MT5_LOGIN_MISMATCH` | The key belongs to another MT5 login. Use the key made for this account. |
 | `refused (HTTP 403): ... EAs not permitted by this firm` | A Maven account: remove the EA. |
 | `no answer (error 5203)` or `-1` | No internet, wrong address, or the Supabase project is paused (DEPLOY.md › Troubleshooting). |

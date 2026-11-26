@@ -37,6 +37,7 @@ datetime g_lastOkPrint = 0;
 datetime g_lastErrPrint = 0;
 bool     g_connected = false;
 bool     g_brokerDown = false;    // the terminal has no broker connection (equity would be frozen)
+bool     g_zeroAccount = false;   // balance and equity are both 0 (expired/invalid account)
 int      g_every = 30;        // seconds between sends (InpHeartbeatSec, 30 to 300)
 
 //+------------------------------------------------------------------+
@@ -405,8 +406,25 @@ void Send()
    body += ",\"server\":\"" + JsonEscape(AccountInfoString(ACCOUNT_SERVER)) + "\"";
    body += ",\"serverOffsetMinutes\":" + IntegerToString(g_offsetMin);
    body += ",\"serverTime\":\"" + TimeToString(TimeTradeServer(), TIME_DATE | TIME_SECONDS) + "\"";
-   body += ",\"equity\":" + Num(AccountInfoDouble(ACCOUNT_EQUITY), 2);
-   body += ",\"balance\":" + Num(AccountInfoDouble(ACCOUNT_BALANCE), 2);
+   // Balance and equity both 0: an expired or invalid account, even while MT5 says it is
+   // connected. Not a real reading (the journal would see a 100% loss), so the equity
+   // report is left out; closed trades and open positions are still sent.
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   if(equity == 0.0 && balance == 0.0)
+     {
+      if(!g_zeroAccount)
+         Print("MYJournalLogger: the account reports 0 balance and 0 equity (expired or invalid account?); equity report skipped. Closed trades are still sent.");
+      g_zeroAccount = true;
+     }
+   else
+     {
+      if(g_zeroAccount)
+         Print("MYJournalLogger: the account reports a balance again; equity reports resume.");
+      g_zeroAccount = false;
+      body += ",\"equity\":" + Num(equity, 2);
+      body += ",\"balance\":" + Num(balance, 2);
+     }
    body += ",\"positions\":" + OpenPositionsJson();
    body += ",\"deals\":[";
    for(int i = 0; i < count; i++)

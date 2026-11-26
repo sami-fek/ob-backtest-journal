@@ -10,6 +10,7 @@
 //               volume, openTime, closeTime (UTC, ISO or epoch seconds), openPrice,
 //               closePrice, sl, tp, profit, commission, swap, magic, comment }],
 //     equity, balance,                                     optional, stored as a snapshot
+//                                                          (not when both are 0: equityRefused)
 //     positions: [{ ticket, symbol, direction, volume, openTime, openPrice, currentPrice,
 //                   sl, tp, profit, swap, magic, comment }] }   open now; replaces the set
 //                                                               (mt5_positions, not trades)
@@ -153,8 +154,13 @@ export async function runIngest({ db, key, body, now = new Date() }) {
   }
 
   const equity = finiteOrNull(b.equity), balance = finiteOrNull(b.balance);
-  let equitySaved = false;
-  if (equity !== null && balance !== null) {
+  let equitySaved = false, equityRefused = null;
+  // Balance and equity both 0: an expired or invalid account (MT5 can still call itself
+  // connected), not a real reading. Stored, it would read as a 100% loss and record a false
+  // BLOWN on a firm preset, so it is neither stored nor evaluated. Closed trades still count.
+  if (equity === 0 && balance === 0) {
+    equityRefused = { code: 'EQUITY_ZERO', message: 'Equity snapshot not stored: balance and equity are both 0 (expired or invalid MT5 account). Closed trades were still processed.' };
+  } else if (equity !== null && balance !== null) {
     await db.query(`insert into public.equity_snapshots (user_id, account_id, equity, balance, server_offset_minutes, taken_at)
       values ($1, $2, $3, $4, $5, $6::timestamptz)`, [k.user_id, k.account_id, equity, balance, offset, nowIso]);
     equitySaved = true;
@@ -192,7 +198,7 @@ export async function runIngest({ db, key, body, now = new Date() }) {
 
   return {
     ok: true, accountId: k.account_id, mode,
-    accepted: inserted.length, duplicates, invalid, equitySaved, positionsSaved,
+    accepted: inserted.length, duplicates, invalid, equitySaved, ...(equityRefused ? { equityRefused } : {}), positionsSaved,
     blown: wasBlown || blownNow, postBreach: wasBlown ? inserted.length : markedPostBreach,
     serverTime: nowIso,
   };
