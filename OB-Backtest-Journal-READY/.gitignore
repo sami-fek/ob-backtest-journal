@@ -12,3 +12,4 @@ data/
 migrations/data/
 # the Cloudflare Pages static build (npm run build:static)
 dist/
+supabase/.temp/
