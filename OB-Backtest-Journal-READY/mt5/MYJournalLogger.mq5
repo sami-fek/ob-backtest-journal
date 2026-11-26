@@ -36,6 +36,7 @@ int      g_backoff = 0;       // current backoff in seconds
 datetime g_lastOkPrint = 0;
 datetime g_lastErrPrint = 0;
 bool     g_connected = false;
+bool     g_brokerDown = false;    // the terminal has no broker connection (equity would be frozen)
 int      g_every = 30;        // seconds between sends (InpHeartbeatSec, 30 to 300)
 
 //+------------------------------------------------------------------+
@@ -380,6 +381,22 @@ void Send()
   {
    if(TimeLocal() < g_nextSend)
       return;
+   // No broker connection: equity, balance and open positions are frozen at the last
+   // known values, so nothing is sent (the journal would store them as fresh). Closed
+   // trades stay queued and go out once the terminal is connected again.
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED))
+     {
+      if(!g_brokerDown)
+         Print("MYJournalLogger: the terminal is not connected to the broker; equity report skipped (it would be frozen, not fresh). ",
+               ArraySize(g_queue), " trade(s) waiting.");
+      g_brokerDown = true;
+      return;
+     }
+   if(g_brokerDown)
+     {
+      Print("MYJournalLogger: broker connection is back; equity reports resume.");
+      g_brokerDown = false;
+     }
    g_offsetMin = ServerOffsetMinutes();
    int count = (int)MathMin(ArraySize(g_queue), BATCH_SIZE);
 

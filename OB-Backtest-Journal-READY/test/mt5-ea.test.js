@@ -48,6 +48,26 @@ test('the EA key is an input, never written in the file; the EA sends what mt5-i
   assert.match(EA, /PositionSelectByTicket\(positionId\)/, 'a partly closed position waits until it is fully closed');
 });
 
+test('a disconnected terminal never sends frozen equity: Send() returns before building or posting anything', () => {
+  const start = EA.indexOf('void Send()');
+  const end = EA.indexOf('int OnInit()');
+  assert.ok(start > 0 && end > start, 'Send() found');
+  const send = EA.slice(start, end);
+  const guard = send.indexOf('if(!TerminalInfoInteger(TERMINAL_CONNECTED))');
+  assert.ok(guard > 0, 'Send() skips when the terminal is NOT connected');
+  const blockEnd = send.indexOf('g_offsetMin = ServerOffsetMinutes()');
+  assert.ok(blockEnd > guard, 'the check comes before the body is built');
+  const block = send.slice(guard, blockEnd);
+  assert.match(block, /return;/, 'the skip returns');
+  assert.match(block, /Print\("MYJournalLogger: the terminal is not connected to the broker; equity report skipped/, 'and says so in the Experts tab');
+  assert.match(block, /broker connection is back/, 'and says when reports resume');
+  for (const later of ['ACCOUNT_EQUITY', 'ACCOUNT_BALANCE', 'OpenPositionsJson()', 'WebRequest(']) {
+    assert.ok(!block.includes(later), `${later} is not read while disconnected`);
+    assert.ok(send.indexOf(later) > blockEnd, `${later} comes after the check`);
+  }
+  assert.ok(!/DropFirst|ArrayResize|SaveQueue/.test(block), 'queued closed trades are kept while disconnected');
+});
+
 // The body the EA builds in Send(), with the deal JSON of ClosedPositionJson().
 function eaBody({ deals, equity = '10050.00', balance = '10020.00' }) {
   const deal = d => `{"ticket":"${d.ticket}","symbol":"XAUUSD","direction":"${d.dir}","volume":0.10,"openTime":${d.open},"closeTime":${d.close},"openPrice":2000.00,"closePrice":${d.exit},"sl":1990.00,"tp":2030.00,"profit":${d.profit},"commission":-0.70,"swap":0.00,"magic":"0","comment":"tp \\"hit\\""}`;
